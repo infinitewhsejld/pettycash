@@ -170,6 +170,7 @@ button:disabled{cursor:progress}
       <div id="den"></div>
       <div class="den tot"><span>Total counted</span><span></span><b id="counted">₱0.00</b></div>
       <div class="var" id="variance"></div>
+      <div class="sub" id="advbreak" hidden style="margin-top:8px;line-height:1.6"></div>
       <button class="ghost" id="clearCount" type="button" style="margin-top:12px">Clear count</button>
     </div>
   </div>
@@ -342,11 +343,21 @@ function buildDen(){$('den').innerHTML=DEN.map(function(g){return '<div class="d
 function counted(){var t=0,any=false;document.querySelectorAll('#den input').forEach(function(i){var q=parseInt(i.value,10);
   if(q>0){any=true;var sub=Math.round(q*parseFloat(i.dataset.v)*100)/100;t+=sub;document.getElementById('s'+i.id.slice(1)).textContent=money(sub)}
   else document.getElementById('s'+i.id.slice(1)).textContent=money(0)});return{t:Math.round(t*100)/100,any:any}}
-function recon(){var c=counted(),el=$('variance'),b=totals().bal;$('counted').textContent=money(c.t);
-  if(!c.any){el.textContent='Books show '+money(b)+'. Enter the number of each bill and coin to compare.';el.style.color='';return}
+function recon(){var c=counted(),el=$('variance'),T=totals(),b=T.bal,ab=$('advbreak');$('counted').textContent=money(c.t);
+  var hasAdv=S.entries.some(function(e){return(e.adv||0)>0});
+  /* breakdown of what should be in the drawer: fund cash + advance held */
+  if(hasAdv){ab.hidden=false;
+    ab.innerHTML='Expected cash in drawer: <b>'+money(b)+'</b><br>• Fund cash (without advance): '+money(T.eff)+'<br>• Advance held: '+money(T.held)
+      +(c.any?'<br>• Counted: '+money(c.t)+' · Fund cash after removing advance: <b>'+money(r2(c.t-T.held))+'</b> (should be '+money(T.eff)+')':'')}
+  else ab.hidden=true;
+  if(!c.any){el.textContent='Books show '+money(b)+(hasAdv?' (includes '+money(T.held)+' advance held)':'')+'. Enter the number of each bill and coin to compare.';el.style.color='';return}
   var d=Math.round((c.t-b)*100)/100;
   if(d===0){el.textContent='Balanced. Cash matches the books.';el.style.color='var(--ok)'}
-  else{el.textContent=(d<0?'Short by ':'Over by ')+money(Math.abs(d))+'. Look for an unrecorded transaction.';el.style.color='var(--bad)'}}
+  else{var hint='Look for an unrecorded transaction.';
+    if(hasAdv&&T.held!==0){
+      if(Math.abs(d)===Math.abs(T.held))hint='The difference equals the advance held ('+money(Math.abs(T.held))+'). Check if the advance was recorded but not received, or already spent without a "paid from advance" entry.';
+      else hint+=' Also check the advance entries, since advance held is '+money(T.held)+'.'}
+    el.textContent=(d<0?'Short by ':'Over by ')+money(Math.abs(d))+'. '+hint;el.style.color='var(--bad)'}}
 /* categories */
 function cats(){return S.cats&&S.cats.length?S.cats:CATS}
 function opt(x){return '<option>'+esc(x)+'</option>'}
