@@ -147,6 +147,7 @@ button:disabled{cursor:progress}
   <button role="tab" aria-selected="true" data-tab="ledger">Ledger</button>
   <button role="tab" aria-selected="false" data-tab="report">Weekly report</button>
   <button role="tab" aria-selected="false" data-tab="advance">Advance</button>
+  <button role="tab" aria-selected="false" data-tab="disbursed">Disbursed</button>
   <button role="tab" aria-selected="false" data-tab="summary">Summary</button>
   <button role="tab" aria-selected="false" data-tab="settings">Settings</button>
 </nav>
@@ -162,6 +163,26 @@ button:disabled{cursor:progress}
     <tbody id="rows"></tbody>
   </table></div>
   <div class="empty" id="empty" hidden>No transactions found. Select New transaction to record one.</div>
+</section>
+
+<section data-pane="disbursed" hidden>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:14px">
+    <div class="card"><span class="sub">Total cash out</span><div class="out" style="font-size:22px;font-weight:700;margin-top:4px" id="dsOut">₱0.00</div></div>
+    <div class="card"><span class="sub">Paid from advance</span><div style="font-size:22px;font-weight:700;margin-top:4px" id="dsAdv">₱0.00</div></div>
+    <div class="card"><span class="sub">Paid from fund cash</span><div style="font-size:22px;font-weight:700;margin-top:4px" id="dsFund">₱0.00</div></div>
+    <div class="card"><span class="sub">Replenished (not advance)</span><div class="in" style="font-size:22px;font-weight:700;margin-top:4px" id="dsRep">₱0.00</div></div>
+    <div class="card"><span class="sub">Disbursed, to be replenished</span><div style="font-size:22px;font-weight:700;margin-top:4px" id="dsNet">₱0.00</div></div>
+  </div>
+  <div class="banner" id="dsStatus" hidden role="status"></div>
+  <div class="card">
+    <h2>Cash out</h2>
+    <div class="wrap"><table>
+      <thead><tr><th>Date</th><th>Voucher</th><th>Payee and details</th><th class="n">Amount</th><th class="n">From advance</th><th class="n">From fund cash</th></tr></thead>
+      <tbody id="dsrows"></tbody>
+      <tfoot><tr id="dsfoot" hidden><td></td><td></td><td><b>Total</b></td><td class="n out" id="dsTotOut"></td><td class="n" id="dsTotAdv"></td><td class="n" id="dsTotFund"></td></tr></tfoot>
+    </table></div>
+    <div class="empty" id="dsEmpty" hidden>No cash out recorded yet.</div>
+  </div>
 </section>
 
 <section data-pane="advance" hidden>
@@ -353,7 +374,26 @@ function render(){
   Object.keys(sums).forEach(function(k){max=Math.max(max,sums[k])});
   var keys=Object.keys(sums).sort(function(a,b){return sums[b]-sums[a]});
   $('cats').innerHTML=keys.length?keys.map(function(k){return '<div class="cat"><span>'+esc(k)+'</span><div class="gauge"><i style="width:'+(sums[k]/max*100)+'%"></i></div><b>'+money(sums[k])+'</b></div>'}).join(''):'<div class="sub">No disbursements yet.</div>';
-  recon();renderAdv();if(document.getElementById("rrows"))renderReport();
+  recon();renderAdv();renderDisb();if(document.getElementById("rrows"))renderReport();
+}
+function renderDisb(){
+  var list=S.entries.map(function(e,i){return{e:e,i:i}}).filter(function(x){return x.e.type==='out'})
+    .sort(function(a,b){return a.e.date<b.e.date?1:a.e.date>b.e.date?-1:b.i-a.i});
+  var tOut=0,tAdv=0,rep=0;
+  S.entries.forEach(function(e){if(e.type==='in')rep+=e.amount-(e.adv||0)});
+  $('dsrows').innerHTML=list.map(function(x){var e=x.e,a=e.adv||0;tOut+=e.amount;tAdv+=a;
+    return '<tr><td>'+esc(e.date)+'</td><td>'+esc(e.ref)+'</td><td>'+esc(e.payee)+'<div class="sub">'+(e.note?esc(e.note)+' · ':'')+'<span class="tag">'+esc(e.category)+'</span> <button class="link" data-adv="'+e.id+'" style="font-size:12px">'+(a>0?'Edit advance':'+ From advance')+'</button></div></td>'
+      +'<td class="n out">'+money(e.amount)+'</td><td class="n">'+(a>0?money(a):'')+'</td><td class="n">'+money(r2(e.amount-a))+'</td></tr>'}).join('');
+  tOut=r2(tOut);tAdv=r2(tAdv);rep=r2(rep);var tFund=r2(tOut-tAdv),net=r2(tFund-rep);
+  $('dsOut').textContent=money(tOut);$('dsAdv').textContent=money(tAdv);$('dsFund').textContent=money(tFund);$('dsRep').textContent=money(rep);
+  $('dsNet').textContent=money(Math.max(0,net));
+  $('dsEmpty').hidden=list.length>0;$('dsfoot').hidden=!list.length;
+  $('dsTotOut').textContent=money(tOut);$('dsTotAdv').textContent=money(tAdv);$('dsTotFund').textContent=money(tFund);
+  var s=$('dsStatus');
+  if(!list.length&&rep===0){s.hidden=true}
+  else if(net>0){s.hidden=false;s.className='banner';s.textContent=money(tFund)+' paid from fund cash − '+money(rep)+' replenished = '+money(net)+' disbursed and waiting to be replenished.'}
+  else if(net<0){s.hidden=false;s.className='banner bad';s.textContent='Replenishments are '+money(-net)+' more than what was paid from fund cash. Check your cash-in entries.'}
+  else{s.hidden=false;s.className='banner';s.textContent='Everything disbursed has been replenished.'}
 }
 function renderAdv(){
   var list=S.entries.map(function(e,i){return{e:e,i:i}}).filter(function(x){return(x.e.adv||0)>0})
@@ -636,7 +676,7 @@ async function rowClick(e){
     var dr=await sb.from('pc_transactions').delete().eq('id',d);if(dr.error){fail('Could not delete: '+dr.error.message);return}
     if(ps.length)sb.storage.from(BUCKET).remove(ps);
     S.entries=S.entries.filter(function(x){return String(x.id)!==d});render()}}
-$('advrows').addEventListener('click',rowClick);$('rows').addEventListener('click',rowClick);$('rrows').addEventListener('click',rowClick);
+$('advrows').addEventListener('click',rowClick);$('dsrows').addEventListener('click',rowClick);$('rows').addEventListener('click',rowClick);$('rrows').addEventListener('click',rowClick);
 document.addEventListener('click',function(e){if(e.target.hasAttribute('data-close')){var dl=e.target.closest('dialog');if(dl)dl.close()}});
 ['dlg','vdlg','pdlg','adlg'].forEach(function(i){$(i).addEventListener('click',function(e){if(e.target===this)this.close()})});
 /* tabs, filters, settings */
