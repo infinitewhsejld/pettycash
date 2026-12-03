@@ -146,6 +146,7 @@ button:disabled{cursor:progress}
 <nav class="tabs" role="tablist">
   <button role="tab" aria-selected="true" data-tab="ledger">Ledger</button>
   <button role="tab" aria-selected="false" data-tab="report">Weekly report</button>
+  <button role="tab" aria-selected="false" data-tab="advance">Advance</button>
   <button role="tab" aria-selected="false" data-tab="summary">Summary</button>
   <button role="tab" aria-selected="false" data-tab="settings">Settings</button>
 </nav>
@@ -161,6 +162,24 @@ button:disabled{cursor:progress}
     <tbody id="rows"></tbody>
   </table></div>
   <div class="empty" id="empty" hidden>No transactions found. Select New transaction to record one.</div>
+</section>
+
+<section data-pane="advance" hidden>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:14px">
+    <div class="card"><span class="sub">Advance received (in)</span><div class="in" style="font-size:22px;font-weight:700;margin-top:4px" id="advIn">₱0.00</div></div>
+    <div class="card"><span class="sub">Paid from advance (out)</span><div class="out" style="font-size:22px;font-weight:700;margin-top:4px" id="advOut">₱0.00</div></div>
+    <div class="card"><span class="sub">Advance still held</span><div style="font-size:22px;font-weight:700;margin-top:4px" id="advHeld">₱0.00</div></div>
+  </div>
+  <div class="banner" id="advStatus" hidden role="status"></div>
+  <div class="card">
+    <h2>Advance in and out</h2>
+    <div class="wrap"><table>
+      <thead><tr><th>Date</th><th>Payee and details</th><th class="n">Advance in</th><th class="n">Paid from advance</th><th class="n">Held after</th></tr></thead>
+      <tbody id="advrows"></tbody>
+      <tfoot><tr id="advfoot" hidden><td></td><td><b>Total</b></td><td class="n in" id="advTotIn"></td><td class="n out" id="advTotOut"></td><td class="n" id="advTotHeld"></td></tr></tfoot>
+    </table></div>
+    <div class="empty" id="advEmpty" hidden>No advance recorded yet. In the Ledger, select "+ Advance" on a cash-in entry or "+ From advance" on a cash-out entry.</div>
+  </div>
 </section>
 
 <section data-pane="summary" hidden>
@@ -334,7 +353,27 @@ function render(){
   Object.keys(sums).forEach(function(k){max=Math.max(max,sums[k])});
   var keys=Object.keys(sums).sort(function(a,b){return sums[b]-sums[a]});
   $('cats').innerHTML=keys.length?keys.map(function(k){return '<div class="cat"><span>'+esc(k)+'</span><div class="gauge"><i style="width:'+(sums[k]/max*100)+'%"></i></div><b>'+money(sums[k])+'</b></div>'}).join(''):'<div class="sub">No disbursements yet.</div>';
-  recon();if(document.getElementById("rrows"))renderReport();
+  recon();renderAdv();if(document.getElementById("rrows"))renderReport();
+}
+function renderAdv(){
+  var list=S.entries.map(function(e,i){return{e:e,i:i}}).filter(function(x){return(x.e.adv||0)>0})
+    .sort(function(a,b){return a.e.date<b.e.date?-1:a.e.date>b.e.date?1:a.i-b.i});
+  var ai=0,ao=0,run=0;
+  $('advrows').innerHTML=list.map(function(x){var e=x.e,isIn=e.type==='in';
+    if(isIn){ai+=e.adv;run+=e.adv}else{ao+=e.adv;run-=e.adv}run=r2(run);
+    return '<tr><td>'+esc(e.date)+'</td><td>'+esc(e.payee)+'<div class="sub">'+(e.ref?esc(e.ref)+' · ':'')+(e.note?esc(e.note)+' · ':'')+(isIn?'Cash in ':'Cash out ')+money(e.amount)+' <button class="link" data-adv="'+e.id+'" style="font-size:12px">Edit advance</button></div></td>'
+      +'<td class="n in">'+(isIn?money(e.adv):'')+'</td><td class="n out">'+(isIn?'':money(e.adv))+'</td>'
+      +'<td class="n"'+(run<0?' style="color:var(--bad)"':'')+'>'+money(run)+'</td></tr>'}).join('');
+  ai=r2(ai);ao=r2(ao);var held=r2(ai-ao);
+  $('advIn').textContent=money(ai);$('advOut').textContent=money(ao);
+  var h=$('advHeld');h.textContent=money(held);h.style.color=held<0?'var(--bad)':'';
+  $('advEmpty').hidden=list.length>0;$('advfoot').hidden=!list.length;
+  $('advTotIn').textContent=money(ai);$('advTotOut').textContent=money(ao);$('advTotHeld').textContent=money(held);
+  var s=$('advStatus');
+  if(!list.length){s.hidden=true}
+  else if(held<0){s.hidden=false;s.className='banner bad';s.textContent='Paid-from-advance is '+money(-held)+' more than the advance received. Find a cash-in that should be marked as advance, or an expense wrongly marked "From advance". The first row where "Held after" turns red is where it goes over.'}
+  else if(held===0){s.hidden=false;s.className='banner';s.textContent='The advance was fully used. Nothing is held.'}
+  else{s.hidden=false;s.className='banner';s.textContent=money(held)+' of the advance has not been used yet.'}
 }
 var DEN=[['Bills',[1000,500,200,100,50,20]],['Coins',[20,10,5,1,.25,.05]]];
 function dl(v){return v>=1?'₱'+v.toLocaleString('en-PH'):Math.round(v*100)+' sentimos'}
@@ -597,7 +636,7 @@ async function rowClick(e){
     var dr=await sb.from('pc_transactions').delete().eq('id',d);if(dr.error){fail('Could not delete: '+dr.error.message);return}
     if(ps.length)sb.storage.from(BUCKET).remove(ps);
     S.entries=S.entries.filter(function(x){return String(x.id)!==d});render()}}
-$('rows').addEventListener('click',rowClick);$('rrows').addEventListener('click',rowClick);
+$('advrows').addEventListener('click',rowClick);$('rows').addEventListener('click',rowClick);$('rrows').addEventListener('click',rowClick);
 document.addEventListener('click',function(e){if(e.target.hasAttribute('data-close')){var dl=e.target.closest('dialog');if(dl)dl.close()}});
 ['dlg','vdlg','pdlg','adlg'].forEach(function(i){$(i).addEventListener('click',function(e){if(e.target===this)this.close()})});
 /* tabs, filters, settings */
